@@ -17,7 +17,10 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
   const [lines, setLines] = useState<any[]>([]);
   const isDrawing = useRef(false);
 
-  const colors = ['#000000', '#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF', '#FFA500'];
+  const colors = [
+    '#000000', '#FFFFFF', '#FF0000', '#00FF00', '#0000FF', '#FFFF00', 
+    '#FF00FF', '#00FFFF', '#FFA500', '#808080', '#800000', '#008000'
+  ];
 
   // Sync from server
   useEffect(() => {
@@ -35,7 +38,7 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
     };
   }, []);
 
-  const handleMouseDown = () => {
+  const handleMouseDown = (e: any) => {
     if (!isDrawer) return;
     isDrawing.current = true;
     const point = stageRef.current?.getPointerPosition();
@@ -44,7 +47,7 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
     }
   };
 
-  const handleMouseMove = () => {
+  const handleMouseMove = (e: any) => {
     if (!isDrawing.current || !isDrawer) return;
     const stage = stageRef.current;
     if (!stage) return;
@@ -62,6 +65,25 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
 
   const handleMouseUp = () => {
     isDrawing.current = false;
+  };
+
+  // Mobile touch handlers with proper coordinate calculation
+  const handleTouchStart = (e: any) => {
+    if (!isDrawer) return;
+    e.evt.preventDefault(); // Prevent scrolling
+    handleMouseDown(e);
+  };
+
+  const handleTouchMove = (e: any) => {
+    if (!isDrawer) return;
+    e.evt.preventDefault(); // Prevent scrolling
+    handleMouseMove(e);
+  };
+
+  const handleTouchEnd = (e: any) => {
+    if (!isDrawer) return;
+    e.evt.preventDefault(); // Prevent default touch behavior
+    handleMouseUp();
   };
 
   const clearCanvas = () => {
@@ -83,18 +105,31 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
       </div>
 
       <div className="overflow-x-auto">
-        <Stage
-          width={Math.min(600, window.innerWidth - 80)}
-          height={Math.min(400, window.innerHeight * 0.4)}
-          onMouseDown={handleMouseDown}
-          onMousemove={handleMouseMove}
-          onMouseup={handleMouseUp}
-          onTouchStart={handleMouseDown}
-          onTouchMove={handleMouseMove}
-          onTouchEnd={handleMouseUp}
-          className="border-2 border-gray-300 rounded-lg mx-auto"
-          ref={stageRef}
+        <div 
+          className="mx-auto"
+          style={{ 
+            touchAction: 'none',
+            WebkitUserSelect: 'none',
+            userSelect: 'none'
+          }}
         >
+          <Stage
+            width={Math.min(600, window.innerWidth - 80)}
+            height={Math.min(400, window.innerHeight * 0.4)}
+            onMouseDown={handleMouseDown}
+            onMousemove={handleMouseMove}
+            onMouseup={handleMouseUp}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            className="border-2 border-gray-300 rounded-lg"
+            style={{ 
+              touchAction: 'none',
+              display: 'block',
+              margin: '0 auto'
+            }}
+            ref={stageRef}
+          >
         <Layer>
           {lines.map((line, i) => (
             <Line
@@ -108,26 +143,38 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
             />
           ))}
         </Layer>
-      </Stage>
-
+          </Stage>
+        </div>
       </div>
 
       {isDrawer && (
         <div className="mt-3 md:mt-4 space-y-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={() => setTool('brush')} className={`p-2 rounded-lg transition-all hover:scale-105 ${tool === 'brush' ? 'bg-purple-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}>
-              <Brush className="w-4 h-4 md:w-5 md:h-5" />
+            <button 
+              onClick={() => setTool('brush')} 
+              className={`p-3 md:p-2 rounded-lg transition-all hover:scale-105 active:scale-95 min-h-[44px] min-w-[44px] flex items-center justify-center ${tool === 'brush' ? 'bg-purple-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
+              style={{ touchAction: 'manipulation' }}
+            >
+              <Brush className="w-5 h-5 md:w-5 md:h-5" />
             </button>
-            <button onClick={() => setTool('eraser')} className={`p-2 rounded-lg transition-all hover:scale-105 ${tool === 'eraser' ? 'bg-purple-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}>
-              <Eraser className="w-4 h-4 md:w-5 md:h-5" />
+            <button 
+              onClick={() => setTool('eraser')} 
+              className={`p-3 md:p-2 rounded-lg transition-all hover:scale-105 active:scale-95 min-h-[44px] min-w-[44px] flex items-center justify-center ${tool === 'eraser' ? 'bg-purple-600 text-white' : 'bg-gray-200 hover:bg-gray-300'}`}
+              style={{ touchAction: 'manipulation' }}
+            >
+              <Eraser className="w-5 h-5 md:w-5 md:h-5" />
             </button>
-            <button onClick={clearCanvas} className="ml-auto px-3 md:px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 hover:scale-105 transition-all text-sm md:text-base">
+            <button 
+              onClick={clearCanvas} 
+              className="ml-auto px-4 md:px-4 py-3 md:py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 hover:scale-105 active:scale-95 transition-all text-sm md:text-base min-h-[44px]"
+              style={{ touchAction: 'manipulation' }}
+            >
               Clear
             </button>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <Palette className="w-4 h-4 md:w-5 md:h-5 text-gray-600" />
+            <Palette className="w-5 h-5 md:w-5 md:h-5 text-gray-600" />
             {colors.map((c) => (
               <button
                 key={c}
@@ -135,8 +182,11 @@ export default function Canvas({ roomId, isDrawer, currentWord }: CanvasProps) {
                   setTool('brush');
                   setColor(c);
                 }}
-                className={`w-6 h-6 md:w-8 md:h-8 rounded-full border-2 transition-transform ${color === c ? 'border-purple-600 scale-110' : 'border-gray-300'}`}
-                style={{ backgroundColor: c }}
+                className={`w-8 h-8 md:w-8 md:h-8 rounded-full border-2 transition-transform hover:scale-110 active:scale-95 min-h-[44px] min-w-[44px] ${color === c ? 'border-purple-600 scale-110' : 'border-gray-300'}`}
+                style={{ 
+                  backgroundColor: c,
+                  touchAction: 'manipulation'
+                }}
               />
             ))}
           </div>

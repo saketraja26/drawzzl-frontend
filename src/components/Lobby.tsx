@@ -427,17 +427,37 @@ function Lobby() {
     
     // Emit leave event with acknowledgment callback
     if (roomId) {
-      socket.emit('leaveRoom', { roomId }, (response: any) => {
-        // Wait for backend confirmation before disconnecting
-        socket.disconnect();
-        window.location.reload();
-      });
+      let hasResponded = false;
       
-      // Fallback timeout in case callback doesn't fire
-      setTimeout(() => {
-        socket.disconnect();
-        window.location.reload();
+      // Set up timeout fallback to prevent getting stuck
+      const timeoutId = setTimeout(() => {
+        if (!hasResponded) {
+          console.warn('Server acknowledgment timeout, forcing disconnect');
+          hasResponded = true;
+          socket.disconnect();
+          window.location.reload();
+        }
       }, 500);
+      
+      // Emit leaveRoom with acknowledgment callback
+      socket.emit('leaveRoom', { roomId }, (response: { success: boolean; error?: string }) => {
+        // Clear timeout since we got a response
+        clearTimeout(timeoutId);
+        
+        if (!hasResponded) {
+          hasResponded = true;
+          
+          if (response.success) {
+            console.log('Successfully left room');
+          } else {
+            console.error('Failed to leave room:', response.error);
+          }
+          
+          // Disconnect and reload regardless of success/failure
+          socket.disconnect();
+          window.location.reload();
+        }
+      });
     } else {
       socket.disconnect();
       window.location.reload();
@@ -555,32 +575,44 @@ function Lobby() {
               </div>
 
               <div className="space-y-2">
-                {players.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-white/80 transition-all hover:bg-white/10 hover:scale-[1.01]"
-                  >
-                    <div className="flex items-center gap-3">
-                      <AvatarDisplay avatar={p.avatar || [0, 0, 0, 0]} size={32} />
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{p.name}</span>
-                        {idx === 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/30 bg-fuchsia-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fuchsia-100">
-                            <Crown className="h-3 w-3" />
-                            Host
+                {players.map((p, idx) => {
+                  const isCurrentUser = p.id === socket.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-white/80 transition-all hover:scale-[1.01] ${
+                        isCurrentUser
+                          ? 'border-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20'
+                          : 'border-white/10 bg-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <AvatarDisplay avatar={p.avatar || [0, 0, 0, 0]} size={32} />
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium">
+                            {p.name}
+                            {isCurrentUser && (
+                              <span className="text-yellow-300 text-xs ml-1 font-normal">(You)</span>
+                            )}
                           </span>
-                        )}
-                        {p.isDrawer && (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100">
-                            <Crown className="h-3 w-3" />
-                            Drawer
-                          </span>
-                        )}
+                          {idx === 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/30 bg-fuchsia-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fuchsia-100">
+                              <Crown className="h-3 w-3" />
+                              Host
+                            </span>
+                          )}
+                          {p.isDrawer && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100">
+                              <Crown className="h-3 w-3" />
+                              Drawer
+                            </span>
+                          )}
+                        </div>
                       </div>
+                      <span className="text-sm text-white/60">Score {p.score}</span>
                     </div>
-                    <span className="text-sm text-white/60">Score {p.score}</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {isCreator && (
@@ -735,32 +767,44 @@ function Lobby() {
               <div className="rounded-2xl border border-white/10 bg-white/5 p-4 md:p-6 transition-all hover:border-white/20">
                 <h3 className="text-lg font-semibold mb-3">Players</h3>
                 <div className="space-y-2">
-                  {players.map((p, idx) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-white/80 transition-all hover:bg-white/10 hover:scale-[1.01]"
-                    >
-                      <div className="flex items-center gap-3">
-                        <AvatarDisplay avatar={p.avatar || [0, 0, 0, 0]} size={32} />
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{p.name}</span>
-                          {idx === 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/30 bg-fuchsia-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fuchsia-100">
-                              <Crown className="h-3 w-3" />
-                              Host
+                  {players.map((p, idx) => {
+                    const isCurrentUser = p.id === socket.id;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-white/80 transition-all hover:scale-[1.01] ${
+                          isCurrentUser
+                            ? 'border-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20'
+                            : 'border-white/10 bg-white/5 hover:bg-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <AvatarDisplay avatar={p.avatar || [0, 0, 0, 0]} size={32} />
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium">
+                              {p.name}
+                              {isCurrentUser && (
+                                <span className="text-yellow-300 text-xs ml-1 font-normal">(You)</span>
+                              )}
                             </span>
-                          )}
-                          {p.isDrawer && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100">
-                              <Crown className="h-3 w-3" />
-                              Drawer
-                            </span>
-                          )}
+                            {idx === 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/30 bg-fuchsia-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fuchsia-100">
+                                <Crown className="h-3 w-3" />
+                                Host
+                              </span>
+                            )}
+                            {p.isDrawer && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100">
+                                <Crown className="h-3 w-3" />
+                                Drawer
+                              </span>
+                            )}
+                          </div>
                         </div>
+                        <span className="text-sm text-white/60">Score {p.score}</span>
                       </div>
-                      <span className="text-sm text-white/60">Score {p.score}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -800,18 +844,32 @@ function Lobby() {
                 <div className="mb-6">
                   <h3 className="text-lg font-semibold text-white mb-3 text-center">Current Scores</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-32 overflow-y-auto">
-                    {wordSelectionScores.map((player, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2 transition-colors hover:bg-white/10"
-                      >
-                        <div className="flex items-center gap-2">
-                          <AvatarDisplay avatar={player.avatar || [0, 0, 0, 0]} size={24} />
-                          <span className="text-white text-sm font-medium">{player.name}</span>
+                    {wordSelectionScores.map((player, idx) => {
+                      // Note: wordSelectionScores might not have player.id, so we'll compare by name as fallback
+                      // This is less reliable but better than nothing for the word selection screen
+                      const isCurrentUser = me?.name === player.name;
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex items-center justify-between rounded-lg border px-3 py-2 transition-colors ${
+                            isCurrentUser
+                              ? 'border-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20'
+                              : 'border-white/10 bg-white/5 hover:bg-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <AvatarDisplay avatar={player.avatar || [0, 0, 0, 0]} size={24} />
+                            <span className="text-white text-sm font-medium">
+                              {player.name}
+                              {isCurrentUser && (
+                                <span className="text-yellow-300 text-xs ml-1 font-normal">(You)</span>
+                              )}
+                            </span>
+                          </div>
+                          <span className="text-white/80 text-sm font-bold">{player.score}</span>
                         </div>
-                        <span className="text-white/80 text-sm font-bold">{player.score}</span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

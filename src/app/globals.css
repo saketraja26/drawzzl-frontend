@@ -103,3 +103,59 @@ body {
 .hover\:scale-110:hover {
   will-change: transform;
 }
+
+/* Mobile touch optimizations */
+* {
+  /* Prevent text selection on touch devices */
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  
+  /* Prevent callout on touch and hold */
+  -webkit-touch-callout: none;
+  
+  /* Prevent tap highlight */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Allow text selection for input elements and text content */
+input, textarea, [contenteditable], .selectable-text {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  -ms-user-select: text;
+  user-select: text;
+}
+
+/* Canvas and drawing area optimizations */
+canvas {
+  /* Prevent scrolling and zooming on canvas */
+  touch-action: none;
+  
+  /* Smooth drawing on high-DPI displays */
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+}
+
+/* Prevent overscroll bounce on iOS */
+body {
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Optimize button interactions for touch */
+button, [role="button"] {
+  /* Prevent double-tap zoom */
+  touch-action: manipulation;
+  
+  /* Improve touch target size */
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Smooth scrolling for chat and other scrollable areas */
+.overflow-y-auto, .overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}

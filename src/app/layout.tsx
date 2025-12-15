@@ -22,6 +22,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false, // Prevent zoom on double-tap
+  viewportFit: 'cover', // Handle devices with notches
 };
 
 export default function RootLayout({

@@ -144,6 +144,38 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Mobile viewport fixes */
+html {
+  /* Fix for mobile browser address bar issues */
+  height: 100%;
+  height: -webkit-fill-available;
+}
+
+body {
+  /* Ensure full height on mobile */
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
+}
+
+/* Mobile safe area support */
+@supports (padding: max(0px)) {
+  .safe-area-inset-top {
+    padding-top: max(env(safe-area-inset-top), 0.5rem);
+  }
+  
+  .safe-area-inset-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  }
+  
+  .safe-area-inset-left {
+    padding-left: max(env(safe-area-inset-left), 0.5rem);
+  }
+  
+  .safe-area-inset-right {
+    padding-right: max(env(safe-area-inset-right), 0.5rem);
+  }
+}
+
 /* Optimize button interactions for touch */
 button, [role="button"] {
   /* Prevent double-tap zoom */

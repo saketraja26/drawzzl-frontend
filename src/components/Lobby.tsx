@@ -1,42 +1,26 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { socket } from '@/lib/socket';
 import Canvas from './Canvas';
 import LandingPage from './LandingPage';
-import GameSettings, { GameSettingsData } from './GameSettings';
+import GameSettings from './GameSettings';
 import PointsIndicator from './PointsIndicator';
 import RoundResults from './RoundResults';
 import FinalResults from './FinalResults';
 import { AvatarDisplay } from './AvatarCreator';
-import { Crown, Loader2, Users, Send, Clock, Settings, Share2, Check } from 'lucide-react';
-
-type Mode = 'create' | 'join';
-
-interface Player {
-  id: string;
-  name: string;
-  score: number;
-  isDrawer?: boolean;
-  avatar?: number[];
-}
-
-interface ChatItem {
-  id: string;
-  name: string;
-  msg: string;
-}
+import { MobileHUD, WordSelectionModal, ChatArea, PlayerCard, MobileChatInput } from './game';
+import { Player, ChatItem, GameSettingsData, RoundResultsData, WordSelectionScore } from '@/types/game';
+import { Crown, Loader2, Send, Clock, Settings, Share2, Check, Pencil } from 'lucide-react';
 
 function Lobby() {
   // view state
   const [mounted, setMounted] = useState(false);
-  const [mode, setMode] = useState<Mode>('create');
 
   // room state
   const [roomId, setRoomId] = useState('');
   const [players, setPlayers] = useState<Player[]>([]);
   const [isCreator, setIsCreator] = useState(false);
-  const [sessionId, setSessionId] = useState<string>('');
 
   // game state
   const [gameStarted, setGameStarted] = useState(false);
@@ -50,12 +34,9 @@ function Lobby() {
   // chat / guess
   const [chat, setChat] = useState<ChatItem[]>([]);
   const [guess, setGuess] = useState('');
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // forms
-  const [joinForm, setJoinForm] = useState({ roomId: '', playerName: '' });
-  const [joining, setJoining] = useState(false);
-  const [creating, setCreating] = useState(false);
+
+
 
   // settings
   const [showSettings, setShowSettings] = useState(false);
@@ -72,19 +53,14 @@ function Lobby() {
   const [wordChoices, setWordChoices] = useState<string[]>([]);
   const [selectingWord, setSelectingWord] = useState(false);
   const [wordSelectionTime, setWordSelectionTime] = useState(5);
-  const [wordSelectionScores, setWordSelectionScores] = useState<Array<{ name: string; score: number; avatar?: number[] }>>([]);
+  const [wordSelectionScores, setWordSelectionScores] = useState<WordSelectionScore[]>([]);
 
   // round results
   const [showRoundResults, setShowRoundResults] = useState(false);
-  const [roundResultsData, setRoundResultsData] = useState<{
-    word: string;
-    players: Array<{ id: string; name: string; score: number; avatar?: number[]; roundPoints?: number }>;
-    correctGuessers: string[];
-  } | null>(null);
+  const [roundResultsData, setRoundResultsData] = useState<RoundResultsData | null>(null);
 
   // final results
   const [showFinalResults, setShowFinalResults] = useState(false);
-  const [gameEnded, setGameEnded] = useState(false);
 
   // copy animation
   const [copied, setCopied] = useState(false);
@@ -115,18 +91,37 @@ function Lobby() {
       setRoomId(data.roomId);
       setIsCreator(data.isHost ?? true);
       if (data.sessionId) {
-        setSessionId(data.sessionId);
         // Store session info
         localStorage.setItem('drawzzl_roomId', data.roomId);
         localStorage.setItem('drawzzl_sessionId', data.sessionId);
       }
     };
 
-    const onRoomJoined = (data: { roomId: string; isHost?: boolean; sessionId?: string }) => {
+    const onRoomJoined = (data: { 
+      roomId: string; 
+      isHost?: boolean; 
+      sessionId?: string;
+      isDrawer?: boolean;
+      gameState?: { gameStarted: boolean; round: number; maxRounds: number };
+    }) => {
       setRoomId(data.roomId);
       setIsCreator(data.isHost ?? false);
+      
+      // Handle drawer state restoration
+      if (data.isDrawer && data.gameState?.gameStarted) {
+        console.log('🎨 DRAWER STATE RESTORED: Setting up drawing interface');
+        setIAmDrawer(true);
+        setGameStarted(true);
+        setRound(data.gameState.round || 1);
+        setMaxRounds(data.gameState.maxRounds || 3);
+        
+        setChat((c) => [
+          ...c,
+          { id: 'system', name: 'System', msg: 'Drawing privileges restored! You can continue drawing.' },
+        ]);
+      }
+      
       if (data.sessionId) {
-        setSessionId(data.sessionId);
         // Store session info
         localStorage.setItem('drawzzl_roomId', data.roomId);
         localStorage.setItem('drawzzl_sessionId', data.sessionId);
@@ -144,10 +139,23 @@ function Lobby() {
       setGameStarted(data.gameState.gameStarted);
       setRound(data.gameState.round);
       setMaxRounds(data.gameState.maxRounds);
-      setChat((c) => [
-        ...c,
-        { id: 'system', name: 'System', msg: 'Reconnected successfully!' },
-      ]);
+      
+      // Handle drawer state restoration for reconnection
+      if (data.playerData.isDrawer && data.gameState.gameStarted) {
+        console.log('🎨 DRAWER STATE RESTORED ON RECONNECT: Setting up drawing interface');
+        setIAmDrawer(true);
+        
+        setChat((c) => [
+          ...c,
+          { id: 'system', name: 'System', msg: 'Reconnected successfully! Drawing privileges restored.' },
+        ]);
+      } else {
+        setChat((c) => [
+          ...c,
+          { id: 'system', name: 'System', msg: 'Reconnected successfully!' },
+        ]);
+      }
+      
       console.log('Reconnected to room:', data.roomId);
     };
 
@@ -169,6 +177,7 @@ function Lobby() {
       timeLeft: number;
       round?: number;
       maxRounds?: number;
+      players?: Player[];
     }) => {
       setGameStarted(true);
       setCurrentWord(undefined);
@@ -177,14 +186,22 @@ function Lobby() {
       setRound(d.round ?? 1);
       setMaxRounds(d.maxRounds ?? 3);
       setIAmDrawer(socket.id === d.drawerId);
+      
       // Clear word selection state
       setSelectingWord(false);
       setWordChoices([]);
       setWordSelectionScores([]);
-      // Mark drawer flag on our local list (optional)
-      setPlayers((prev) =>
-        prev.map((p) => ({ ...p, isDrawer: p.id === d.drawerId }))
-      );
+      
+      // Update players with reset scores and drawer flags
+      if (d.players) {
+        console.log('🔄 GAME STARTED: Updating players with reset scores', d.players);
+        setPlayers(d.players);
+      } else {
+        // Fallback: Mark drawer flag on existing list
+        setPlayers((prev) =>
+          prev.map((p) => ({ ...p, isDrawer: p.id === d.drawerId }))
+        );
+      }
     };
 
     const onYourWord = ({ word }: { word: string }) => {
@@ -252,7 +269,6 @@ function Lobby() {
       // Update players and show final results
       setPlayers(d.players);
       setGameStarted(false);
-      setGameEnded(true);
       setShowFinalResults(true);
       setCurrentWord(undefined);
       setWordHint('');
@@ -356,10 +372,7 @@ function Lobby() {
     };
   }, []);
 
-  useEffect(() => {
-    // autoscroll chat
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chat]);
+
 
   // ----- client emits -----
   const handleCreateRoom = (playerName: string, avatar: number[]) => {
@@ -372,9 +385,7 @@ function Lobby() {
       return;
     }
     
-    setCreating(true);
     socket.emit('createRoom', { playerName, avatar });
-    setTimeout(() => setCreating(false), 300);
   };
 
   const handleJoinRoom = (playerName: string, avatar: number[], roomCode: string) => {
@@ -387,9 +398,7 @@ function Lobby() {
       return;
     }
     
-    setJoining(true);
     socket.emit('joinRoom', { roomId: roomCode, playerName, avatar });
-    setTimeout(() => setJoining(false), 300);
   };
 
 
@@ -415,7 +424,6 @@ function Lobby() {
 
   const handleReturnToLobby = () => {
     setShowFinalResults(false);
-    setGameEnded(false);
     setPlayers((prev) => prev.map((p) => ({ ...p, score: 0 })));
     setChat([]);
   };
@@ -514,7 +522,7 @@ function Lobby() {
   }
 
   return (
-    <div className="min-h-screen relative overflow-hidden bg-zinc-950 text-white">
+    <div className="min-h-screen relative overflow-hidden bg-zinc-950 text-white safe-area-inset-top safe-area-inset-bottom">
       {/* background accents */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute -top-32 -left-24 h-80 w-80 rounded-full bg-fuchsia-500/25 blur-3xl" />
@@ -522,18 +530,33 @@ function Lobby() {
         <div className="absolute -bottom-28 left-1/4 h-64 w-64 rounded-full bg-indigo-500/25 blur-3xl" />
       </div>
 
-      <main className="relative z-10 max-w-6xl mx-auto px-4 py-10">
-        <header className="mb-8 flex items-start justify-between">
+      <main className="relative z-10 max-w-6xl mx-auto px-2 md:px-4 py-2 md:py-10 pb-20 md:pb-10">
+        {/* DESKTOP HEADER - Hidden on mobile during game */}
+        <header className={`mb-4 md:mb-8 flex items-start justify-between ${gameStarted ? 'hidden md:flex' : 'flex'}`}>
           <div>
-            <h1 className="text-2xl font-bold">Drawzzl</h1>
-            <p className="text-white/60 text-sm">Real-time drawing & guessing</p>
+            <h1 className="text-xl md:text-2xl font-bold">Drawzzl</h1>
+            <p className="text-white/60 text-xs md:text-sm">Real-time drawing & guessing</p>
           </div>
           <img 
             src="/logo dark bg.png" 
             alt="Company Logo" 
-            className="h-10 md:h-12 w-auto opacity-80 hover:opacity-100 transition-opacity"
+            className="h-8 md:h-12 w-auto opacity-80 hover:opacity-100 transition-opacity"
           />
         </header>
+
+        {/* MOBILE GAME HUD - Only shown during active game on mobile */}
+        <MobileHUD
+          gameStarted={gameStarted}
+          timeLeft={timeLeft}
+          round={round}
+          maxRounds={maxRounds}
+          roomId={roomId}
+          copied={copied}
+          iAmDrawer={iAmDrawer}
+          currentWord={currentWord}
+          wordHint={wordHint}
+          onCopyCode={handleCopyCode}
+        />
 
         {roomId && !gameStarted ? (
           // ======= LOBBY VIEW =======
@@ -574,65 +597,37 @@ function Lobby() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                {players.map((p, idx) => {
-                  const isCurrentUser = p.id === socket.id;
-                  return (
-                    <div
-                      key={p.id}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-white/80 transition-all hover:scale-[1.01] ${
-                        isCurrentUser
-                          ? 'border-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20'
-                          : 'border-white/10 bg-white/5 hover:bg-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <AvatarDisplay avatar={p.avatar || [0, 0, 0, 0]} size={32} />
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">
-                            {p.name}
-                            {isCurrentUser && (
-                              <span className="text-yellow-300 text-xs ml-1 font-normal">(You)</span>
-                            )}
-                          </span>
-                          {idx === 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/30 bg-fuchsia-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fuchsia-100">
-                              <Crown className="h-3 w-3" />
-                              Host
-                            </span>
-                          )}
-                          {p.isDrawer && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100">
-                              <Crown className="h-3 w-3" />
-                              Drawer
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <span className="text-sm text-white/60">Score {p.score}</span>
-                    </div>
-                  );
-                })}
+              <div className="space-y-1 md:space-y-2">
+                {players.map((p, idx) => (
+                  <PlayerCard
+                    key={p.id}
+                    player={p}
+                    index={idx}
+                    isCurrentUser={p.id === socket.id}
+                  />
+                ))}
               </div>
 
               {isCreator && (
-                <>
+                <div className="flex gap-2 mt-3 md:mt-4">
+                  {/* Compact settings button for mobile, full button for desktop */}
                   <button
                     onClick={() => setShowSettings(true)}
-                    className="w-full mt-4 py-2.5 flex items-center justify-center gap-2 border border-white/10 bg-white/5 text-white font-medium rounded-xl hover:bg-white/10 transition"
+                    className="md:w-full py-2 md:py-2.5 px-3 md:px-0 flex items-center justify-center gap-2 border border-white/10 bg-white/5 text-white font-medium rounded-lg md:rounded-xl hover:bg-white/10 transition"
                   >
                     <Settings className="w-4 h-4" />
-                    Game Settings
+                    <span className="hidden md:inline">Game Settings</span>
                   </button>
+                  
                   {players.length >= 2 && (
                     <button
                       onClick={startGame}
-                      className="w-full mt-3 py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-xl hover:scale-105 transition-transform active:scale-95 shadow-lg"
+                      className="flex-1 md:w-full md:mt-3 py-2 md:py-3 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-bold rounded-lg md:rounded-xl hover:scale-105 transition-transform active:scale-95 shadow-lg"
                     >
                       Start Game
                     </button>
                   )}
-                </>
+                </div>
               )}
             </section>
 
@@ -646,7 +641,7 @@ function Lobby() {
                     <span>{m.msg}</span>
                   </div>
                 ))}
-                <div ref={chatEndRef} />
+
               </div>
               <div className="mt-3 flex gap-2">
                 <input
@@ -675,11 +670,13 @@ function Lobby() {
             </section>
           </div>
         ) : roomId && gameStarted ? (
-          // ======= GAME VIEW =======
-          <section className="grid lg:grid-cols-3 gap-4 md:gap-6 animate-fadeIn">
-            {/* left: canvas */}
-            <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-white/5 p-4 md:p-6 shadow-[0_0_0_1px_rgba(255,255,255,0.04)] backdrop-blur transition-all hover:border-white/20">
-              <div className="mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <>
+            {/* ======= GAME VIEW ======= */}
+            <section className="flex flex-col lg:grid lg:grid-cols-3 gap-2 md:gap-6 animate-fadeIn">
+            {/* Canvas Section */}
+            <div className="lg:col-span-2 rounded-lg md:rounded-2xl border border-white/10 bg-white/5 p-2 md:p-6 shadow-[0_0_0_1px_rgba(255,255,255,0.04)] backdrop-blur transition-all hover:border-white/20">
+              {/* Desktop Canvas Header */}
+              <div className="hidden md:flex mb-4 flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <h3 className="text-lg font-semibold text-white/90">Canvas</h3>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-1 text-sm">
@@ -701,6 +698,7 @@ function Lobby() {
                 </div>
               </div>
 
+              {/* Canvas */}
               <div className="overflow-x-auto">
                 <Canvas
                   roomId={roomId}
@@ -710,105 +708,58 @@ function Lobby() {
               </div>
             </div>
 
-            {/* right: chat / guess + players */}
-            <div className="space-y-4 md:space-y-6">
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-4 md:p-6 transition-all hover:border-white/20">
-                <h3 className="text-lg font-semibold mb-3">{iAmDrawer ? 'Chat' : 'Guess / Chat'}</h3>
-                <div className="h-64 md:h-80 overflow-y-auto rounded-lg border border-white/10 bg-black/30 p-3">
-                  {chat.map((m, idx) => {
-                    const isHint = m.id === 'hint';
-                    const isError = m.id === 'error';
-                    const isSystem = m.id === 'system' || m.id === 'server';
-                    
-                    if (isSystem || isHint || isError) {
-                      return (
-                        <div key={idx} className={`text-sm mb-2 text-center py-1 px-2 rounded ${
-                          isHint ? 'text-yellow-300 bg-yellow-500/10' :
-                          isError ? 'text-red-300 bg-red-500/10' :
-                          'text-blue-300 bg-blue-500/10'
-                        }`}>
-                          {m.msg}
-                        </div>
-                      );
-                    }
-                    
-                    return (
-                      <div key={idx} className="text-sm mb-1.5">
-                        <span className="text-cyan-400 font-medium mr-1.5">{m.name}:</span>
-                        <span className="text-white/90">{m.msg}</span>
-                      </div>
-                    );
-                  })}
-                  <div ref={chatEndRef} />
-                </div>
-
-                {!iAmDrawer && (
-                  <div className="mt-3 flex gap-2">
-                    <input
-                      value={guess}
-                      onChange={(e) => setGuess(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') sendGuess();
-                      }}
-                      placeholder="Type your guess…"
-                      className="flex-1 rounded-lg border border-white/10 bg-white/10 px-3 py-2 outline-none focus:border-cyan-400 transition-colors placeholder:text-white/40 text-white"
+            {/* Mobile: Compact Players Bar */}
+            <div className="lg:hidden order-first">
+              <div className="rounded-lg border border-white/10 bg-black/20 backdrop-blur-sm p-2">
+                <div className="flex gap-1 overflow-x-auto">
+                  {players.map((p, idx) => (
+                    <PlayerCard
+                      key={p.id}
+                      player={p}
+                      index={idx}
+                      isCurrentUser={p.id === socket.id}
+                      variant="compact"
                     />
-                    <button
-                      onClick={sendGuess}
-                      className="px-3 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-600 transition-colors"
-                      aria-label="Send guess"
-                    >
-                      <Send className="h-4 w-4 text-white" />
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-4 md:p-6 transition-all hover:border-white/20">
-                <h3 className="text-lg font-semibold mb-3">Players</h3>
-                <div className="space-y-2">
-                  {players.map((p, idx) => {
-                    const isCurrentUser = p.id === socket.id;
-                    return (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-white/80 transition-all hover:scale-[1.01] ${
-                          isCurrentUser
-                            ? 'border-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20'
-                            : 'border-white/10 bg-white/5 hover:bg-white/10'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <AvatarDisplay avatar={p.avatar || [0, 0, 0, 0]} size={32} />
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium">
-                              {p.name}
-                              {isCurrentUser && (
-                                <span className="text-yellow-300 text-xs ml-1 font-normal">(You)</span>
-                              )}
-                            </span>
-                            {idx === 0 && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/30 bg-fuchsia-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fuchsia-100">
-                                <Crown className="h-3 w-3" />
-                                Host
-                              </span>
-                            )}
-                            {p.isDrawer && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-100">
-                                <Crown className="h-3 w-3" />
-                                Drawer
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <span className="text-sm text-white/60">Score {p.score}</span>
-                      </div>
-                    );
-                  })}
+                  ))}
                 </div>
               </div>
             </div>
-          </section>
+
+            {/* Desktop: Full Chat/Players Sidebar */}
+            <div className="hidden lg:block space-y-4 md:space-y-6">
+              <ChatArea
+                iAmDrawer={iAmDrawer}
+                chat={chat}
+                guess={guess}
+                onGuessChange={setGuess}
+                onSendGuess={sendGuess}
+              />
+
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-4 md:p-6 transition-all hover:border-white/20">
+                <h3 className="text-lg font-semibold mb-3">Players</h3>
+                <div className="space-y-1 md:space-y-2">
+                  {players.map((p, idx) => (
+                    <PlayerCard
+                      key={p.id}
+                      player={p}
+                      index={idx}
+                      isCurrentUser={p.id === socket.id}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+            </section>
+
+            {/* Mobile: Chat Input and Recent Messages */}
+            <MobileChatInput
+              iAmDrawer={iAmDrawer}
+              guess={guess}
+              chat={chat}
+              onGuessChange={setGuess}
+              onSendGuess={sendGuess}
+            />
+          </>
         ) : roomId ? (
           // ======= LOBBY VIEW (already handled above) =======
           null
@@ -836,70 +787,14 @@ function Lobby() {
         )}
 
         {/* Word Selection Modal */}
-        {selectingWord && (
-          <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 animate-fadeIn">
-            <div className="bg-zinc-900 rounded-2xl border border-white/10 p-4 md:p-6 max-w-2xl w-full shadow-2xl animate-scaleIn max-h-[90vh] overflow-y-auto">
-              {/* Current Scores */}
-              {wordSelectionScores.length > 0 && (
-                <div className="mb-6">
-                  <h3 className="text-lg font-semibold text-white mb-3 text-center">Current Scores</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-32 overflow-y-auto">
-                    {wordSelectionScores.map((player, idx) => {
-                      // Note: wordSelectionScores might not have player.id, so we'll compare by name as fallback
-                      // This is less reliable but better than nothing for the word selection screen
-                      const isCurrentUser = me?.name === player.name;
-                      return (
-                        <div
-                          key={idx}
-                          className={`flex items-center justify-between rounded-lg border px-3 py-2 transition-colors ${
-                            isCurrentUser
-                              ? 'border-yellow-400 bg-yellow-400/10 hover:bg-yellow-400/20'
-                              : 'border-white/10 bg-white/5 hover:bg-white/10'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <AvatarDisplay avatar={player.avatar || [0, 0, 0, 0]} size={24} />
-                            <span className="text-white text-sm font-medium">
-                              {player.name}
-                              {isCurrentUser && (
-                                <span className="text-yellow-300 text-xs ml-1 font-normal">(You)</span>
-                              )}
-                            </span>
-                          </div>
-                          <span className="text-white/80 text-sm font-bold">{player.score}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Word Selection (only for drawer) */}
-              {wordChoices.length > 0 ? (
-                <>
-                  <h2 className="text-xl md:text-2xl font-bold text-white mb-2 text-center">Choose a Word</h2>
-                  <p className="text-white/60 text-center mb-6 text-sm md:text-base">You have {wordSelectionTime} seconds to choose</p>
-                  <div className="space-y-3">
-                    {wordChoices.map((word, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => selectWord(word)}
-                        className="w-full py-4 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-cyan-500/20 border border-white/20 text-white font-semibold text-base md:text-lg hover:scale-105 active:scale-95 transition-transform"
-                      >
-                        {word}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <h2 className="text-2xl font-bold text-white mb-2 text-center">Drawer is Selecting...</h2>
-                  <p className="text-white/60 text-center">Please wait while the drawer chooses a word</p>
-                </>
-              )}
-            </div>
-          </div>
-        )}
+        <WordSelectionModal
+          selectingWord={selectingWord}
+          wordChoices={wordChoices}
+          wordSelectionTime={wordSelectionTime}
+          wordSelectionScores={wordSelectionScores}
+          me={me}
+          onSelectWord={selectWord}
+        />
 
         {/* Game Settings Modal */}
         <GameSettings
